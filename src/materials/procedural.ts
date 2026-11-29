@@ -98,9 +98,9 @@ const CUTFX_VERTEX = /* glsl */ `
     float mV = clamp(uMince * 1.35 - bp.x * 0.35, 0.0, 1.0);
     transformed += normal * (vnoise(position * 28.0) - 0.5) * 0.03 * mV;
     float hy = clamp(bp.y, 0.0, 1.0);
-    transformed.y = uBoxMin.y + (transformed.y - uBoxMin.y) * (1.0 - uSink * 0.45);
+    transformed.y = uBoxMin.y + (transformed.y - uBoxMin.y) * (1.0 - uSink * 0.22);
     vec3 c = uBoxMin + uBoxSize * 0.5;
-    transformed.xz = c.xz + (transformed.xz - c.xz) * (1.0 + uSink * 0.22 * (1.0 - hy));
+    transformed.xz = c.xz + (transformed.xz - c.xz) * (1.0 + uSink * 0.1 * (1.0 - hy));
   }
 `;
 
@@ -117,7 +117,7 @@ const CUTFX_FRAGMENT = /* glsl */ `
       float f = fract(t);
       float dist = min(f, 1.0 - f) * sp;
       float aa = fwidth(vFoodPos[j]) + 1e-5;
-      float w = 0.0018;
+      float w = 0.0011;
       float l = 1.0 - smoothstep(w, w + aa * 1.5, dist);
       l *= step(0.5, t) * step(t, c + 0.5);
       // grooves fade when they get denser than a pixel (mince takes over)
@@ -128,9 +128,9 @@ const CUTFX_FRAGMENT = /* glsl */ `
     if (line > 0.001) {
       vec3 ic = vec3(1.0); float ir = 0.5, ih = 0.0, ie = 0.0;
       surfIn(vFoodPos, ic, ir, ih, ie);
-      fCol = mix(fCol, ic * 0.42, line);
-      fRough = mix(fRough, 0.6, line);
-      fH -= line * 0.0012;
+      fCol = mix(fCol, mix(fCol * 0.28, ic * 0.5, 0.35), line);
+      fRough = mix(fRough, 0.7, line);
+      fH -= line * 0.0008;
     }
     // --- mince: the surface turns into tiny chopped bits of the interior
     float m = clamp(uMince * 1.35 - (bp.x / uBoxSize.x) * 0.35, 0.0, 1.0);
@@ -138,15 +138,17 @@ const CUTFX_FRAGMENT = /* glsl */ `
       vec4 v = voro(vFoodPos / uCell);
       vec3 cell = vFoodPos - v.xyz * uCell;
       if (v.w < m * 1.08 - 0.04) {
+        // each bit of mince shows the interior of a random point inside the food
+        vec3 cid = floor(cell / uCell);
         vec3 ctr = uBoxMin + uBoxSize * 0.5;
-        vec3 sp = cell - normalize(cell - ctr + 1e-4) * (0.035 + 0.04 * fh13(floor(cell / uCell) + 3.0));
+        vec3 sp = ctr + (fh33(cid + 5.0) - 0.5) * uBoxSize * vec3(0.55, 0.5, 0.55);
         vec3 ic = vec3(1.0); float ir = 0.5, ih = 0.0, ie = 0.0;
         surfIn(sp, ic, ir, ih, ie);
-        float edge = smoothstep(0.2, 0.55, length(v.xyz));
-        ic *= 0.92 + 0.16 * fh13(floor(cell / uCell) + 9.0);
-        fCol = ic * (1.0 - edge * 0.22);
-        fRough = min(ir, 0.5) + edge * 0.15;
-        fH = (1.0 - edge) * uCell * 0.6;
+        float edge = smoothstep(0.25, 0.6, length(v.xyz));
+        ic *= 0.97 + 0.1 * fh13(cid + 9.0);
+        fCol = ic * (1.0 - edge * 0.12);
+        fRough = 0.42 + edge * 0.15;
+        fH = (1.0 - edge) * uCell * 0.25;
         fEmit = ie * 0.6;
       }
     }

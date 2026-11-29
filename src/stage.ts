@@ -35,8 +35,8 @@ export class Stage {
   private ao: GTAOPass;
   private bokeh: BokehPass;
   private output: OutputPass;
-  camBase = new THREE.Vector3(0, 1.95, 5.0);
-  camTarget = new THREE.Vector3(0, 0.38, 0);
+  camBase = new THREE.Vector3(0, 2.25, 6.4);
+  camTarget = new THREE.Vector3(0, 0.3, 0);
   shake = 0;
   quality = 2;
   width = 1;
@@ -78,7 +78,7 @@ export class Stage {
     this.ao = new GTAOPass(this.scene, this.camera, 512, 512);
     this.ao.blendIntensity = 0.7;
     this.ao.updateGtaoMaterial({ radius: 0.18, distanceExponent: 1.5, thickness: 1.0, scale: 1.0 });
-    this.bokeh = new BokehPass(this.scene, this.camera, { focus: 5.6, aperture: 0.0012, maxblur: 0.006 });
+    this.bokeh = new BokehPass(this.scene, this.camera, { focus: 6.6, aperture: 0.0012, maxblur: 0.006 });
     this.output = new OutputPass();
     this.composer.addPass(this.renderPass);
     this.composer.addPass(this.ao);
