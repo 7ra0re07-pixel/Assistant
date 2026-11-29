@@ -1,9 +1,9 @@
 import * as THREE from 'three';
 
 /**
- * Exact split of a closed triangle mesh by the plane x = x0, with capped
+ * Exact split of a closed triangle mesh by an axis-aligned plane, with capped
  * (watertight) results. Much faster than a generic CSG for this case: triangles
- * are classified by the sign of x - x0, crossing triangles are clipped, and the
+ * are classified by the sign of p[axis] - x0, crossing triangles are clipped, and the
  * cross-section loops are triangulated to close each half.
  *
  * Geometry convention: non-indexed, `position` + `normal`, group 0 = outer
@@ -50,14 +50,22 @@ class Builder {
   }
 }
 
-const key = (y: number, z: number) => `${Math.round(y * 1e6)},${Math.round(z * 1e6)}`;
+const key = (u: number, v: number) => `${Math.round(u * 1e6)},${Math.round(v * 1e6)}`;
 
-export function splitX(geo: THREE.BufferGeometry, x0: number): [THREE.BufferGeometry, THREE.BufferGeometry] | null {
+export function splitX(geo: THREE.BufferGeometry, x0: number) {
+  return splitAxis(geo, 0, x0);
+}
+
+/**
+ * Returns [below, above]: the part where p[axis] < x0 and the part where p[axis] > x0.
+ */
+export function splitAxis(geo: THREE.BufferGeometry, axis: 0 | 1 | 2, x0: number): [THREE.BufferGeometry, THREE.BufferGeometry] | null {
+  const AX = axis, BU = (axis + 1) % 3, BV = (axis + 2) % 3;
   const P = geo.getAttribute('position').array as ArrayLike<number>;
   const N = geo.getAttribute('normal').array as ArrayLike<number>;
   const L = new Builder();
   const R = new Builder();
-  const segs: [number, number, number, number][] = []; // y1 z1 y2 z2
+  const segs: [number, number, number, number][] = []; // u1 v1 u2 v2 (in-plane coords)
 
   const groups = geo.groups.length ? geo.groups : [{ start: 0, count: P.length / 3, materialIndex: 0 }];
   const v = [[0, 0, 0], [0, 0, 0], [0, 0, 0]];
@@ -70,8 +78,9 @@ export function splitX(geo: THREE.BufferGeometry, x0: number): [THREE.BufferGeom
     if (a[0] > b[0] || (a[0] === b[0] && (a[1] > b[1] || (a[1] === b[1] && a[2] > b[2])))) {
       A = b; B = a; NA = nb; NB = na;
     }
-    const t = (x0 - A[0]) / (B[0] - A[0]);
-    const p = [x0, A[1] + (B[1] - A[1]) * t, A[2] + (B[2] - A[2]) * t];
+    const t = (x0 - A[AX]) / (B[AX] - A[AX]);
+    const p = [A[0] + (B[0] - A[0]) * t, A[1] + (B[1] - A[1]) * t, A[2] + (B[2] - A[2]) * t];
+    p[AX] = x0;
     const n = [NA[0] + (NB[0] - NA[0]) * t, NA[1] + (NB[1] - NA[1]) * t, NA[2] + (NB[2] - NA[2]) * t];
     const l = Math.hypot(n[0], n[1], n[2]) || 1;
     return [p, [n[0] / l, n[1] / l, n[2] / l]];
@@ -85,7 +94,7 @@ export function splitX(geo: THREE.BufferGeometry, x0: number): [THREE.BufferGeom
         const o = (i + k) * 3;
         v[k] = [P[o], P[o + 1], P[o + 2]];
         nv[k] = [N[o], N[o + 1], N[o + 2]];
-        d[k] = P[o] - x0;
+        d[k] = P[o + AX] - x0;
         if (d[k] === 0) d[k] = 1e-9; // vertices on the plane go right
         if (d[k] > 0) pos++;
         else neg++;
@@ -102,7 +111,7 @@ export function splitX(geo: THREE.BufferGeometry, x0: number): [THREE.BufferGeom
       loneSide.tri(m, v[a], pab, pac, nv[a], nab, nac);
       pairSide.tri(m, pab, v[b], v[c], nab, nv[b], nv[c]);
       pairSide.tri(m, pab, v[c], pac, nab, nv[c], nac);
-      segs.push([pab[1], pab[2], pac[1], pac[2]]);
+      segs.push([pab[BU], pab[BV], pac[BU], pac[BV]]);
     }
   }
   if (!L.count || !R.count || !segs.length) return null;
@@ -158,18 +167,26 @@ export function splitX(geo: THREE.BufferGeometry, x0: number): [THREE.BufferGeom
       continue;
     }
     const all = contour.concat(...holes);
+    const P3 = (q: THREE.Vector2) => {
+      const r = [0, 0, 0];
+      r[AX] = x0; r[BU] = q.x; r[BV] = q.y;
+      return r;
+    };
+    const nPos = [0, 0, 0], nNeg = [0, 0, 0];
+    nPos[AX] = 1; nNeg[AX] = -1;
     for (const [ia, ib, ic] of faces) {
-      const A = [x0, all[ia].x, all[ia].y], B = [x0, all[ib].x, all[ib].y], C = [x0, all[ic].x, all[ic].y];
-      // winding: normal x component of (B-A)x(C-A)
-      const nx = (B[1] - A[1]) * (C[2] - A[2]) - (B[2] - A[2]) * (C[1] - A[1]);
-      const posFirst = nx > 0;
-      // left half cap faces +X, right half cap faces -X
-      if (posFirst) {
-        L.tri(1, A, B, C, [1, 0, 0], [1, 0, 0], [1, 0, 0]);
-        R.tri(1, A, C, B, [-1, 0, 0], [-1, 0, 0], [-1, 0, 0]);
+      const A = P3(all[ia]), B = P3(all[ib]), C = P3(all[ic]);
+      // component along the axis of (B-A)x(C-A)
+      const e1 = [B[0] - A[0], B[1] - A[1], B[2] - A[2]];
+      const e2 = [C[0] - A[0], C[1] - A[1], C[2] - A[2]];
+      const cr = [e1[1] * e2[2] - e1[2] * e2[1], e1[2] * e2[0] - e1[0] * e2[2], e1[0] * e2[1] - e1[1] * e2[0]];
+      // lower half cap faces +axis, upper half cap faces -axis
+      if (cr[AX] > 0) {
+        L.tri(1, A, B, C, nPos, nPos, nPos);
+        R.tri(1, A, C, B, nNeg, nNeg, nNeg);
       } else {
-        L.tri(1, A, C, B, [1, 0, 0], [1, 0, 0], [1, 0, 0]);
-        R.tri(1, A, B, C, [-1, 0, 0], [-1, 0, 0], [-1, 0, 0]);
+        L.tri(1, A, C, B, nPos, nPos, nPos);
+        R.tri(1, A, B, C, nNeg, nNeg, nNeg);
       }
     }
   }

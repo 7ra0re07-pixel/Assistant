@@ -8,7 +8,9 @@ import { GTAOPass } from 'three/examples/jsm/postprocessing/GTAOPass.js';
 import { BokehPass } from 'three/examples/jsm/postprocessing/BokehPass.js';
 import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js';
 
-export const BOARD = { w: 3.4, d: 3.0, h: 0.14 };
+export const BOARD = { w: 3.4, d: 2.6, h: 0.14 };
+/** the board and the food sit at a 3/4 angle, like in the videos */
+export const BOARD_YAW = 0.38;
 
 export interface QualityLevel {
   name: string;
@@ -35,8 +37,10 @@ export class Stage {
   private ao: GTAOPass;
   private bokeh: BokehPass;
   private output: OutputPass;
-  camBase = new THREE.Vector3(0, 2.6, 6.9);
-  camTarget = new THREE.Vector3(0, 0.62, 0);
+  camBase = new THREE.Vector3(0.15, 3.4, 5.6);
+  camTarget = new THREE.Vector3(0, 0.5, 0);
+  /** board-aligned frame: y = 0 on the board top */
+  boardFrame = new THREE.Group();
   shake = 0;
   quality = 2;
   width = 1;
@@ -78,7 +82,7 @@ export class Stage {
     this.ao = new GTAOPass(this.scene, this.camera, 512, 512);
     this.ao.blendIntensity = 0.7;
     this.ao.updateGtaoMaterial({ radius: 0.18, distanceExponent: 1.5, thickness: 1.0, scale: 1.0 });
-    this.bokeh = new BokehPass(this.scene, this.camera, { focus: 7.2, aperture: 0.0012, maxblur: 0.006 });
+    this.bokeh = new BokehPass(this.scene, this.camera, { focus: 6.3, aperture: 0.0012, maxblur: 0.006 });
     this.output = new OutputPass();
     this.composer.addPass(this.renderPass);
     this.composer.addPass(this.ao);
@@ -129,7 +133,9 @@ export class Stage {
     board.position.y = -BOARD.h / 2;
     board.receiveShadow = true;
     board.castShadow = true;
-    this.scene.add(board);
+    this.boardFrame.rotation.y = BOARD_YAW;
+    this.boardFrame.add(board);
+    this.scene.add(this.boardFrame);
 
     // counter top under the board
     const counter = new THREE.Mesh(
@@ -182,7 +188,7 @@ export class Stage {
     this.composer.setSize(w, h);
     this.camera.aspect = w / h;
     // keep the food framed whatever the aspect
-    this.camera.fov = w / h < 0.6 ? 40 : 30;
+    this.camera.fov = w / h < 0.6 ? 42 : 30;
     this.camera.updateProjectionMatrix();
   }
 

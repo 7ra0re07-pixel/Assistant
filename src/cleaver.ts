@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { canvasTexture } from './materials/procedural';
 
 /**
- * Procedural cleaver: brushed steel blade (anisotropic) + riveted wooden handle.
+ * Procedural long chef's knife: brushed steel blade (anisotropic) + riveted wooden handle.
  * Local frame: blade lies in the XY plane, cutting edge along -Y, handle along +X.
  */
 function buildCleaver(): THREE.Group {
@@ -35,34 +35,31 @@ function buildCleaver(): THREE.Group {
     clearcoatRoughness: 0.2,
   });
 
-  // blade outline (rectangular cleaver with hanging hole)
-  const W = 1.25, H = 0.72;
+  // long chef's knife: straight spine, edge curving up to the tip (tip at -X)
+  const W = 2.3, H = 0.5;
   const s = new THREE.Shape();
-  s.moveTo(-W / 2, -H / 2);
+  s.moveTo(W / 2, -H / 2);
+  s.lineTo(-W / 2 + 0.75, -H / 2);
+  s.bezierCurveTo(-W / 2 + 0.35, -H / 2, -W / 2 + 0.08, H / 2 - 0.22, -W / 2, H / 2 - 0.04);
+  s.lineTo(-W / 2 + 0.06, H / 2);
+  s.lineTo(W / 2 - 0.02, H / 2);
+  s.quadraticCurveTo(W / 2, H / 2, W / 2, H / 2 - 0.03);
   s.lineTo(W / 2, -H / 2);
-  s.lineTo(W / 2, H / 2 - 0.06);
-  s.quadraticCurveTo(W / 2, H / 2, W / 2 - 0.06, H / 2);
-  s.lineTo(-W / 2 + 0.1, H / 2);
-  s.quadraticCurveTo(-W / 2, H / 2, -W / 2, H / 2 - 0.1);
-  s.lineTo(-W / 2, -H / 2);
-  const hole = new THREE.Path();
-  hole.absarc(-W / 2 + 0.16, H / 2 - 0.15, 0.065, 0, Math.PI * 2, true);
-  s.holes.push(hole);
   const blade = new THREE.ExtrudeGeometry(s, {
-    depth: 0.022,
+    depth: 0.018,
     bevelEnabled: true,
-    bevelThickness: 0.006,
-    bevelSize: 0.006,
+    bevelThickness: 0.005,
+    bevelSize: 0.005,
     bevelSegments: 2,
-    curveSegments: 24,
+    curveSegments: 32,
   });
-  blade.translate(0, 0, -0.011);
-  // thin out the bottom part toward a sharp edge
+  blade.translate(0, 0, -0.009);
+  // thin out toward the sharp edge
   const p = blade.getAttribute('position') as THREE.BufferAttribute;
   for (let i = 0; i < p.count; i++) {
     const y = p.getY(i);
-    const t = THREE.MathUtils.smoothstep(y, -H / 2, -H / 2 + 0.16);
-    p.setZ(i, p.getZ(i) * (0.08 + 0.92 * t));
+    const t = THREE.MathUtils.smoothstep(y, -H / 2, -H / 2 + 0.2);
+    p.setZ(i, p.getZ(i) * (0.06 + 0.94 * t));
   }
   // UVs for brushed direction
   const uv = blade.getAttribute('uv') as THREE.BufferAttribute;
@@ -72,12 +69,12 @@ function buildCleaver(): THREE.Group {
   bladeMesh.castShadow = true;
   g.add(bladeMesh);
 
-  // polished edge bevel strip
+  // polished edge strip
   const edge = new THREE.Mesh(
-    new THREE.BoxGeometry(W, 0.03, 0.004),
+    new THREE.BoxGeometry(W - 0.75, 0.02, 0.003),
     new THREE.MeshPhysicalMaterial({ color: 0xffffff, metalness: 1, roughness: 0.08 }),
   );
-  edge.position.set(0, -H / 2 + 0.016, 0);
+  edge.position.set(0.375, -H / 2 + 0.012, 0);
   g.add(edge);
 
   // wooden handle
@@ -102,21 +99,21 @@ function buildCleaver(): THREE.Group {
   const handle = new THREE.Mesh(new THREE.CapsuleGeometry(0.055, 0.62, 6, 16), handleMat);
   handle.rotation.z = Math.PI / 2;
   handle.scale.set(1, 1, 0.75);
-  handle.position.set(W / 2 + 0.36, H / 2 - 0.13, 0);
+  handle.position.set(W / 2 + 0.36, H / 2 - 0.1, 0);
   handle.castShadow = true;
   g.add(handle);
   // bolster
   const bolster = new THREE.Mesh(new THREE.CylinderGeometry(0.062, 0.062, 0.06, 20), steel);
   bolster.rotation.z = Math.PI / 2;
   bolster.scale.set(1, 1, 0.75);
-  bolster.position.set(W / 2 + 0.03, H / 2 - 0.13, 0);
+  bolster.position.set(W / 2 + 0.03, H / 2 - 0.1, 0);
   g.add(bolster);
   // rivets
   const rivetMat = new THREE.MeshPhysicalMaterial({ color: 0xe8e2d0, metalness: 1, roughness: 0.2 });
   for (const x of [0.18, 0.38, 0.58]) {
     const r = new THREE.Mesh(new THREE.CylinderGeometry(0.016, 0.016, 0.086, 12), rivetMat);
     r.rotation.x = Math.PI / 2;
-    r.position.set(W / 2 + 0.06 + x, H / 2 - 0.13, 0);
+    r.position.set(W / 2 + 0.06 + x, H / 2 - 0.1, 0);
     g.add(r);
   }
   return g;
@@ -148,11 +145,12 @@ export class Cleaver {
   private lastPos = new THREE.Vector3();
   private lastQuat = new THREE.Quaternion();
   private ghostMat: THREE.MeshBasicMaterial[] = [];
-  bladeHalfH = 0.45;
+  bladeHalfH = 0.25;
+  /** depth of the food (z extent), for the horizontal slide */
+  depth = 1.2;
 
   constructor(scene: THREE.Scene) {
     this.model = buildCleaver();
-    this.model.scale.setScalar(1.25);
     this.root.add(this.model);
     scene.add(this.frame);
     this.frame.add(this.root);
@@ -177,19 +175,20 @@ export class Cleaver {
   /** pose for a cut on axis at `pos`, k = 0 (impact) .. 1 (raised) */
   private pose(axis: CutAxis, pos: number, k: number, outPos: THREE.Vector3, outQuat: THREE.Quaternion) {
     const m = new THREE.Matrix4();
+    const lift = this.floorY + this.bladeHalfH;
     if (axis === 0) {
-      // blade plane = YZ at x = pos (normal +X), handle toward the back
+      // vertical chop across the food (blade plane YZ), seen slightly from the side
       m.makeBasis(new THREE.Vector3(0, 0, -1), new THREE.Vector3(0, 1, 0), new THREE.Vector3(1, 0, 0));
-      m.premultiply(new THREE.Matrix4().makeRotationY(-0.3));
-      outPos.set(pos, this.floorY + this.bladeHalfH + k * this.restY, 0.15);
+      m.premultiply(new THREE.Matrix4().makeRotationY(-0.25));
+      outPos.set(pos, lift + k * this.restY, -0.25);
     } else if (axis === 2) {
-      // blade plane = XY at z = pos, handle to the right
+      // vertical chop along the food (blade plane XY), handle to the right
       m.identity();
-      outPos.set(-0.3, this.floorY + this.bladeHalfH + k * this.restY, pos);
+      outPos.set(-0.15, lift + k * this.restY, pos);
     } else {
-      // horizontal cut: blade flat (normal +Y), edge toward -X, swept from the right
-      m.makeBasis(new THREE.Vector3(0, 0, 1), new THREE.Vector3(1, 0, 0), new THREE.Vector3(0, 1, 0));
-      outPos.set(-0.05 + k * 2.6, pos, 0.1);
+      // horizontal slice: blade flat, edge toward the back, slides in from the front
+      m.makeBasis(new THREE.Vector3(1, 0, 0), new THREE.Vector3(0, 0, 1), new THREE.Vector3(0, -1, 0));
+      outPos.set(-0.15, pos, -this.depth * 0.5 + this.bladeHalfH + k * (this.depth + 1.4));
     }
     outQuat.setFromRotationMatrix(m);
   }

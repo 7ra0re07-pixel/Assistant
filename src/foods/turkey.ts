@@ -62,7 +62,6 @@ export const turkey: FoodDef = {
   juiceColor: 0xe8b04a,
   fillFactor: 0.375,
   sound: { thud: 75, crunch: 0.55, juicy: 0.45, crunchFreq: 3000, soft: 0.8 },
-  yaw: -0.35,
   buildGeometry() {
     const body = radialGeometry((d) => {
       let r = 1 / Math.sqrt((d.x / BR.x) ** 2 + (d.y / BR.y) ** 2 + (d.z / BR.z) ** 2);

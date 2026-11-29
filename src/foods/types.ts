@@ -1,4 +1,5 @@
 import type * as THREE from 'three';
+import type { ProcMode } from '../materials/procedural';
 
 /** Parameters of the per-food ASMR chop sound (synthesised with Web Audio). */
 export interface SoundProfile {
@@ -29,10 +30,10 @@ export interface FoodDef {
   /** Skin / rind material (applied to original surface). */
   outer(): THREE.Material;
   /**
-   * Interior material factory. `mode` = 'mesh' for CSG cut faces, 'dice' for
-   * the instanced cubes, 'mash' for the final purée.
+   * Interior material factory. `mode` = 'mesh' for the cut faces, 'dice' for
+   * the instanced cubes, 'pile' for the heap of fine bits.
    */
-  inner(mode: 'mesh' | 'dice' | 'mash', extent: THREE.Vector3): THREE.Material;
+  inner(mode: ProcMode, extent: THREE.Vector3): THREE.Material;
   /** Colour of the juice droplets (sRGB hex). */
   juiceColor: number;
   /** Proportion of the bounding box really filled by the food. */

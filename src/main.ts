@@ -2,17 +2,20 @@ import './style.css';
 import * as THREE from 'three';
 import { Stage, QUALITY } from './stage';
 import { Cleaver, type CutAxis } from './cleaver';
-import { SliceFood } from './cutting/sliceFood';
-import { attachCutFx, makeCutUniforms } from './materials/procedural';
+import { FoodBody } from './cutting/foodBody';
+import { DicePile } from './cutting/dicePile';
 import { Juice } from './juice';
 import { ChopAudio } from './audio';
 import { ClipRecorder } from './recorder';
-import { AXIS_ORDER, countsFor, cubesFor, formatCount, vdc } from './counter';
+import { attachCutFx, attachUniforms, makeCutUniforms } from './materials/procedural';
+import { axisOf, countsFor, cubesFor, formatCount, makePlan, RunSchedule, type Plan } from './counter';
 import { FOODS, getFood, type FoodDef } from './foods';
 
-/** real geometric slices on the X axis (beyond that the shader grooves/mince take over) */
-const MAX_SLICES = [60, 110, 160, 200];
-const AUTO_MAX = 10000;
+const AUTO_TARGET = 10000;
+/** cuts planned when the user taps without starting a run */
+const MANUAL_TARGET = 30;
+/** instanced cubes kept individually, per quality level */
+const DICE_CAPACITY = [3000, 6000, 9000, 14000];
 const AXES = [new THREE.Vector3(1, 0, 0), new THREE.Vector3(0, 1, 0), new THREE.Vector3(0, 0, 1)];
 
 const $ = <T extends HTMLElement>(sel: string) => document.querySelector(sel) as T;
@@ -22,19 +25,21 @@ const app = $('#app');
 app.innerHTML = `
   <div id="stage">
     <canvas id="c"></canvas>
-    <div class="counter top"><div class="label">COUPES</div><div class="value" id="cuts">0</div></div>
+    <div class="counter top"><div class="value" id="cuts">0</div><div class="label">COUPES</div></div>
     <div class="counter bottom"><div class="value" id="cubes">0</div><div class="label">CUBES</div></div>
-    <div class="shortcuts">
-      <button data-go="69">69</button>
-      <button data-go="895">895</button>
-      <button data-go="4134">4 134</button>
-      <button data-go="10000">10 000</button>
-    </div>
-    <div class="tools">
-      <button id="auto" title="Auto">▶<span>Auto</span></button>
-      <button id="reset" title="Reset">⟲<span>Reset</span></button>
-      <button id="food" title="Changer d'aliment"><b id="foodEmoji">🍗</b><span>Aliment</span></button>
-      <button id="rec" title="Enregistrer">●<span>REC</span></button>
+    <div class="controls">
+      <div class="row shortcuts">
+        <button data-go="69">69</button>
+        <button data-go="895">895</button>
+        <button data-go="4134">4 134</button>
+        <button data-go="10000">10 000</button>
+      </div>
+      <div class="row tools">
+        <button id="auto" title="Auto"><span class="ic">▶</span>Auto</button>
+        <button id="reset" title="Reset"><span class="ic">⟲</span>Reset</button>
+        <button id="food" title="Changer d'aliment"><span class="ic" id="foodEmoji">🐉</span>Aliment</button>
+        <button id="rec" title="Enregistrer une vidéo"><span class="ic">●</span>REC</button>
+      </div>
     </div>
     <div class="hint" id="hint">Tape sur l'aliment ou appuie sur Espace</div>
     <div class="quality" id="quality"></div>
@@ -58,6 +63,7 @@ const elLoadingText = $('#loadingText');
 // ---------------------------------------------------------------- core
 const stage = new Stage(canvas);
 const cleaver = new Cleaver(stage.scene);
+stage.boardFrame.add(cleaver.frame);
 const juice = new Juice(stage.scene);
 const audio = new ChopAudio();
 const recorder = new ClipRecorder();
@@ -65,21 +71,24 @@ const recorder = new ClipRecorder();
 const isMobile = matchMedia('(pointer: coarse)').matches;
 const qParam = new URLSearchParams(location.search).get('q');
 stage.setQuality(qParam !== null ? Number(qParam) : isMobile ? 1 : 3);
+/** ?lockq keeps the quality level fixed (tests, recordings) */
+const lockQuality = new URLSearchParams(location.search).has('lockq');
 
 interface FoodState {
   def: FoodDef;
-  slices: SliceFood;
+  body: FoodBody;
+  pile: DicePile;
   bbox: THREE.Box3; // local bounds
-  group: THREE.Group;
 }
 
 let food: FoodState | null = null;
 let cuts = 0;
-let ffTarget = 0; // fast-forward target (shortcuts)
-let auto = { on: false, t: 0, due: 0 };
-let rate = 0; // chops per second (for blur / sound)
-let lastCutTime = 0;
+let plan: Plan = makePlan(MANUAL_TARGET);
+let run: { schedule: RunSchedule; t: number; auto: boolean } | null = null;
+let rate = 0; // chops per second (blur, sound)
 let busy = false;
+let countersDirty = false;
+let pendingManual = 0;
 const cutU = makeCutUniforms();
 
 function showLoading(text: string | null) {
@@ -96,26 +105,34 @@ async function buildFood(def: FoodDef) {
   geometry.computeBoundingBox();
   const bb = geometry.boundingBox!.clone();
   const extent = bb.getSize(new THREE.Vector3()).multiplyScalar(0.5);
-  const restQuat = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), def.yaw ?? 0);
-  const restPos = new THREE.Vector3(0, -bb.min.y + 0.002, 0);
+  const lift = -bb.min.y + 0.002;
   const outer = def.outer();
   const inner = def.inner('mesh', extent);
   attachCutFx(outer, inner, cutU);
   attachCutFx(inner, inner, cutU);
+  const diceMat = def.inner('dice', extent);
+  const pileMat = def.inner('pile', extent) as THREE.MeshPhysicalMaterial;
+  pileMat.clearcoat = Math.min(pileMat.clearcoat, 0.25);
+  pileMat.sheen = 0;
+  attachUniforms(diceMat, cutU);
+  attachUniforms(pileMat, cutU);
   cutU.uBoxMin.value.copy(bb.min);
   bb.getSize(cutU.uBoxSize.value);
-  const decorations = def.buildDecorations?.() ?? [];
-  const slices = new SliceFood(stage.scene, geometry, outer, inner, restPos, restQuat, decorations);
-  food = { def, slices, bbox: bb, group: slices.group };
-  cleaver.frame.position.copy(restPos);
-  cleaver.frame.quaternion.copy(restQuat);
+  const pile = new DicePile(stage.boardFrame, geometry, bb, lift, diceMat, pileMat, DICE_CAPACITY[stage.quality]);
+  pile.initBlocked();
+  const body = new FoodBody(stage.boardFrame, geometry, [outer, inner], lift, def.buildDecorations?.() ?? []);
+  body.onDetach = (o) => pile.drop(o);
+  geometry.dispose();
+  food = { def, body, pile, bbox: bb };
+  cleaver.frame.position.set(0, lift, 0);
   cleaver.floorY = bb.min.y;
+  cleaver.depth = bb.max.z - bb.min.z;
   juice.setColor(def.juiceColor);
   $('#foodEmoji').textContent = def.emoji;
   cuts = 0;
-  updateCutFx();
-  updateCounters();
-  // compile shaders before showing
+  plan = makePlan(MANUAL_TARGET);
+  updateUniforms();
+  countersDirty = true;
   stage.renderer.compile(stage.scene, stage.camera);
   showLoading(null);
   busy = false;
@@ -124,99 +141,121 @@ async function buildFood(def: FoodDef) {
 function disposeFood() {
   if (!food) return;
   cleaver.clear();
-  food.slices.dispose();
+  pendingManual = 0;
+  food.body.dispose();
+  food.pile.dispose();
   food = null;
   juice.clear();
 }
 
-/** grooves on Y/Z, mince and slump, all driven by the cut counts */
-function updateCutFx() {
-  if (!food) return;
-  const [a, b, c] = countsFor(cuts);
-  cutU.uCounts.value.set(a, b, c);
-  const size = cutU.uBoxSize.value;
-  // size of the pieces the food has been chopped into
-  const cell = Math.cbrt((size.x / (a + 1)) * (size.y / (b + 1)) * (size.z / (c + 1)));
-  // starts mincing when pieces get smaller than ~4 cm (food ≈ 1.8 units wide)
-  cutU.uMince.value = THREE.MathUtils.smoothstep(-Math.log(cell), -Math.log(0.07), -Math.log(0.012));
-  cutU.uCell.value = THREE.MathUtils.clamp(cell * 0.9, 0.006, 0.05);
-  cutU.uSink.value = THREE.MathUtils.smoothstep(cuts, 1500, 10000);
+function updateUniforms() {
+  const [a, b] = countsFor(cuts, plan);
+  cutU.uCounts.value.set(a, b, 0);
 }
 
 // ---------------------------------------------------------------- cutting
-function nextCut(): { axis: CutAxis; pos: number } {
-  const n = cuts + 1;
-  const axis = AXIS_ORDER[(n - 1) % 3];
-  const k = countsFor(n)[axis];
+/** local position of the plane of the n-th cut (for the blade and the fx) */
+function cutPosition(n: number): { axis: CutAxis; pos: number } {
+  const axis = axisOf(n, plan);
   const b = food!.bbox;
   const lo = b.min.getComponent(axis), hi = b.max.getComponent(axis);
-  let u: number;
-  if (axis === 0) {
-    // first slice comes off the end, then the loaf is split ever finer
-    u = k === 1 ? 0.12 : 0.06 + 0.88 * vdc(k - 1);
-  } else {
-    const margin = axis === 1 ? 0.15 : 0.08;
-    u = margin + (1 - 2 * margin) * vdc(k);
+  const [a, bb, c] = countsFor(n, plan);
+  if (axis === 2 && n <= plan.target) {
+    // third axis: layers come off from the front
+    return { axis, pos: hi - (c * (hi - lo)) / (plan.Z + 1) };
   }
-  const pos = lo + (hi - lo) * u + (Math.random() - 0.5) * 0.006;
-  return { axis, pos };
+  const cnt = axis === 0 ? a : axis === 1 ? bb : c;
+  const k = 1 + Math.floor(Math.random() * Math.max(1, cnt));
+  return { axis, pos: lo + ((hi - lo) * k) / (cnt + 1) };
 }
 
-/** apply one cut immediately (geometry + counters + fx); pos is in food-local units */
-function applyCut(axis: CutAxis, pos: number, fx = true) {
-  if (!food) return;
-  cuts++;
-  let impact: THREE.Vector3 | null = null;
-  if (axis === 0 && food.slices.slabs.length <= MAX_SLICES[stage.quality]) impact = food.slices.cutX(pos);
-  updateCutFx();
-  if (fx) cutFx(axis, pos, impact);
-  lastCutTime = performance.now();
+/** advance to `target` cuts at once; fx for the last one */
+function advanceTo(target: number, fx = true) {
+  if (!food || target <= cuts) return;
+  const zBefore = Math.min(countsFor(cuts, plan)[2], plan.Z);
+  const last = cutPosition(target);
+  cuts = target;
+  const [a, b, c] = countsFor(cuts, plan);
+  updateUniforms();
+  // third-axis layers fall apart into cubes
+  const cPlanned = Math.min(c, plan.Z);
+  if (cPlanned > zBefore) {
+    const bb = food.bbox;
+    const sz = bb.max.z - bb.min.z;
+    const zTop = Math.min(food.body.zCut, bb.max.z);
+    const done = cPlanned >= plan.Z;
+    // the last cut also lets the back layer fall
+    const zNew = done ? bb.min.z - 1e-3 : bb.max.z - (cPlanned * sz) / (plan.Z + 1);
+    const layers = (done ? plan.Z + 1 : cPlanned) - zBefore;
+    if (zBefore === 0) food.pile.coarse = cubesFor(plan.target, plan, food.def.fillFactor) <= DICE_CAPACITY[stage.quality] * 0.95;
+    const cell = Math.cbrt(((bb.max.x - bb.min.x) / (a + 1)) * ((bb.max.y - bb.min.y) / (b + 1)) * (sz / (plan.Z + 1)));
+    cutU.uGrain.value = THREE.MathUtils.clamp(cell, 0.005, 0.03);
+    food.pile.release(Math.max(zNew, bb.min.z), zTop, [a, b], Math.max(1, layers), cell);
+    food.body.cutZ(zNew);
+    food.pile.updateBlocked(zNew);
+  }
+  if (fx) cutFx(last.axis, last.pos);
   countersDirty = true;
 }
 
-function cutFx(axis: CutAxis, pos: number, impact: THREE.Vector3 | null) {
+function cutFx(axis: CutAxis, pos: number) {
   if (!food) return;
-  {
-    const local = impact ?? new THREE.Vector3(axis === 0 ? pos : 0, axis === 1 ? pos : food.bbox.max.y * 0.8, axis === 2 ? pos : 0);
-    const p = local.applyMatrix4(food.group.matrixWorld);
-    const n = (axis === 1 ? AXES[0] : AXES[axis]).clone().applyQuaternion(food.group.quaternion);
-    const juicy = 1 - cutU.uMince.value * 0.6;
-    juice.burst(p, n, Math.round((rate > 8 ? 3 : 12) * juicy), rate > 8 ? 0.6 : 1);
-    stage.kick(rate > 8 ? 0.12 : 0.45);
-    audio.chop(food.def.sound, rate);
-  }
+  const b = food.bbox;
+  const local = new THREE.Vector3(0, b.max.y * 0.6, 0);
+  local.setComponent(axis, pos);
+  if (axis === 2) local.y = b.max.y * 0.3;
+  const p = food.body.group.localToWorld(local);
+  const n = AXES[axis === 1 ? 2 : axis].clone().transformDirection(stage.boardFrame.matrixWorld);
+  juice.burst(p, n, rate > 8 ? 3 : 10, rate > 8 ? 0.6 : 1);
+  stage.kick(rate > 8 ? 0.1 : 0.4);
+  audio.chop(food.def.sound, rate);
 }
 
 function manualCut() {
-  if (!food || busy || cuts >= AUTO_MAX * 10) return;
+  if (!food || busy || run) return;
   audio.ensure();
   hideHint();
-  if (auto.on || ffTarget) return;
-  if (cleaverQueue >= 3) return;
-  const { axis, pos } = nextCut();
-  // reserve the cut position now so the cleaver lands where the cut happens
-  cleaverQueue++;
-  const dur = 0.36;
-  rate = 1 / dur;
-  cleaver.chop(axis, pos, dur, () => {
-    cleaverQueue--;
-    applyCut(axis, pos);
+  if (pendingManual >= 2) return;
+  const n = cuts + 1 + pendingManual;
+  const { axis, pos } = cutPosition(n);
+  pendingManual++;
+  rate = 2.5;
+  cleaver.chop(axis, pos, axis === 1 ? 0.5 : 0.38, () => {
+    pendingManual--;
+    advanceTo(cuts + 1);
   });
 }
-let cleaverQueue = 0;
+
+async function startRun(target: number, isAuto: boolean) {
+  if (!food || busy) return;
+  audio.ensure();
+  hideHint();
+  stopRun();
+  if (cuts > 0 || pendingManual) await buildFood(food.def);
+  plan = makePlan(target);
+  updateUniforms();
+  run = { schedule: new RunSchedule(plan, isAuto ? 24 : undefined), t: 0, auto: isAuto };
+  autoBtn.classList.toggle('on', isAuto);
+  autoBtn.querySelector('.ic')!.textContent = isAuto ? '❚❚' : '▶';
+}
+
+function stopRun() {
+  run = null;
+  autoBtn.classList.remove('on');
+  autoBtn.querySelector('.ic')!.textContent = '▶';
+}
 
 // ---------------------------------------------------------------- counters
 let shownCuts = '0';
 let shownCubes = '0';
 function updateCounters() {
-  const c = food ? cubesFor(cuts, food.def.fillFactor) : 0;
+  const c = food ? cubesFor(cuts, plan, food.def.fillFactor) : 0;
   shownCuts = formatCount(cuts);
   shownCubes = formatCount(c, c > 100000);
   elCuts.textContent = shownCuts;
   elCubes.textContent = shownCubes;
-  elCubes.style.fontSize = shownCubes.length > 11 ? `${17 * 11 / shownCubes.length}em` : '';
+  elCubes.style.fontSize = shownCubes.length > 11 ? `${(11 * 11) / shownCubes.length}em` : '';
 }
-let countersDirty = false;
 
 // ---------------------------------------------------------------- controls
 canvas.addEventListener('pointerdown', (e) => {
@@ -226,10 +265,9 @@ canvas.addEventListener('pointerdown', (e) => {
   const ndc = new THREE.Vector2(((e.clientX - r.left) / r.width) * 2 - 1, -((e.clientY - r.top) / r.height) * 2 + 1);
   const ray = new THREE.Raycaster();
   ray.setFromCamera(ndc, stage.camera);
-  const targets: THREE.Object3D[] = food.slices.meshes;
-  const hit = ray.intersectObjects(targets, true).length > 0;
+  const hit = ray.intersectObjects([food.body.mesh, ...food.pile.meshes], false).length > 0;
   // generous: also accept taps in the central area
-  if (hit || (Math.abs(ndc.x) < 0.6 && ndc.y > -0.6 && ndc.y < 0.4)) manualCut();
+  if (hit || (Math.abs(ndc.x) < 0.7 && ndc.y > -0.45 && ndc.y < 0.45)) manualCut();
 });
 
 window.addEventListener('keydown', (e) => {
@@ -241,44 +279,18 @@ window.addEventListener('keydown', (e) => {
 
 const autoBtn = $('#auto');
 autoBtn.addEventListener('click', () => {
-  audio.ensure();
-  hideHint();
-  if (auto.on) stopAuto();
-  else {
-    if (cuts >= AUTO_MAX) return;
-    ffTarget = 0;
-    // resume the exponential curve from the current count
-    auto = { on: true, t: Math.log(cuts / 6.66 + 1) / Math.log(1.35), due: 0 };
-    autoBtn.classList.add('on');
-    autoBtn.firstChild!.textContent = '❚❚';
-  }
+  if (run?.auto) stopRun();
+  else void startRun(AUTO_TARGET, true);
 });
-function stopAuto() {
-  auto.on = false;
-  autoBtn.classList.remove('on');
-  autoBtn.firstChild!.textContent = '▶';
-}
 
 $('#reset').addEventListener('click', async () => {
   if (!food || busy) return;
-  stopAuto();
-  ffTarget = 0;
+  stopRun();
   await buildFood(food.def);
 });
 
 document.querySelectorAll<HTMLButtonElement>('.shortcuts button').forEach((b) =>
-  b.addEventListener('click', async () => {
-    if (!food || busy) return;
-    audio.ensure();
-    hideHint();
-    stopAuto();
-    const target = Number(b.dataset.go);
-    if (target < cuts) {
-      ffTarget = 0;
-      await buildFood(food.def);
-    }
-    ffTarget = target;
-  }),
+  b.addEventListener('click', () => void startRun(Number(b.dataset.go), false)),
 );
 
 const menu = $('#menu');
@@ -287,8 +299,7 @@ menu.addEventListener('click', async (e) => {
   const btn = (e.target as HTMLElement).closest('button[data-food]') as HTMLButtonElement | null;
   if (btn) {
     menu.classList.add('hidden');
-    stopAuto();
-    ffTarget = 0;
+    stopRun();
     await buildFood(getFood(btn.dataset.food!));
     localStorageSet('food', btn.dataset.food!);
   } else if (e.target === menu) menu.classList.add('hidden');
@@ -358,7 +369,7 @@ function autoQuality(dt: number) {
   const fps = perf.frames / perf.time;
   perf.frames = 0;
   perf.time = 0;
-  if (perf.cooldown > 0 || busy || ffTarget) return;
+  if (perf.cooldown > 0 || busy || lockQuality) return;
   if (fps < 48 && stage.quality > 0) {
     perf.ceiling = stage.quality - 1; // don't climb back to a level that failed
     stage.setQuality(stage.quality - 1);
@@ -381,57 +392,33 @@ function frame(now: number) {
   prev = now;
 
   if (food && !busy) {
-    // fast-forward (shortcut to 69...)
-    if (ffTarget > cuts) {
-      const t0 = performance.now();
-      rate = 30;
-      let last: { axis: CutAxis; pos: number } | null = null;
-      do {
-        last = nextCut();
-        applyCut(last.axis, last.pos, false);
-      } while (ffTarget > cuts && performance.now() - t0 < 10);
-      cutFx(last.axis, last.pos, null);
-      if (!cleaver.busy) cleaver.chop(last.axis, last.pos, 0.08, () => {});
-      if (cuts >= ffTarget) {
-        ffTarget = 0;
+    if (run) {
+      run.t += dt;
+      const due = Math.min(plan.target, run.schedule.cutsAt(run.t));
+      rate = run.schedule.rateAt(run.t);
+      if (due > cuts) {
+        const next = cutPosition(cuts + 1);
+        if (rate < 4) {
+          // slow start: every cut gets its own swing, applied on impact
+          if (!cleaver.busy && pendingManual === 0) {
+            pendingManual++;
+            cleaver.chop(next.axis, next.pos, Math.max(0.22, Math.min(0.4, 1 / Math.max(rate, 1))), () => {
+              pendingManual--;
+              advanceTo(cuts + 1);
+            });
+          }
+        } else {
+          advanceTo(due);
+          if (!cleaver.busy) cleaver.chop(next.axis, next.pos, Math.max(0.06, Math.min(0.3, 1.2 / rate)), () => {});
+        }
+      }
+      if (cuts >= plan.target && pendingManual === 0) {
+        stopRun();
         rate = 0;
       }
-    }
-    // auto: exponential acceleration up to 10 000
-    if (auto.on) {
-      auto.t += dt;
-      rate = 2 * Math.pow(1.35, auto.t);
-      auto.due += rate * dt;
-      if (rate < 5) {
-        if (!cleaver.busy && auto.due >= 1) {
-          auto.due -= 1;
-          const { axis, pos } = nextCut();
-          cleaverQueue++;
-          cleaver.chop(axis, pos, Math.min(0.36, 1 / rate), () => {
-            cleaverQueue--;
-            applyCut(axis, pos);
-          });
-        }
-      } else {
-        const t0 = performance.now();
-        let n = 0;
-        let last: { axis: CutAxis; pos: number } | null = null;
-        while (auto.due >= 1 && cuts < AUTO_MAX) {
-          last = nextCut();
-          applyCut(last.axis, last.pos, n === 0);
-          auto.due -= 1;
-          n++;
-          if (performance.now() - t0 > 9) {
-            auto.due = Math.min(auto.due, 2);
-            break;
-          }
-        }
-        if (last && !cleaver.busy) cleaver.chop(last.axis, last.pos, Math.max(0.05, Math.min(0.3, 1 / rate)), () => {});
-      }
-      if (cuts >= AUTO_MAX) stopAuto();
-    } else if (!ffTarget && performance.now() - lastCutTime > 600) rate = Math.max(0, rate - dt * 20);
-
-    cleaver.speed = auto.on ? rate : ffTarget ? 20 : 0;
+    } else rate = Math.max(0, rate - dt * 10);
+    cleaver.speed = rate;
+    food.pile.update(dt);
   }
   if (countersDirty) {
     countersDirty = false;
@@ -454,6 +441,6 @@ function frame(now: number) {
   layout();
   showLoading('Chargement du studio…');
   await Promise.all([stage.loadEnvironment(), document.fonts?.ready]);
-  await buildFood(getFood(localStorageGet('food') ?? 'turkey'));
+  await buildFood(getFood(localStorageGet('food') ?? FOODS[0].id));
   requestAnimationFrame(frame);
 })();
