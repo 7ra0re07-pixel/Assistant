@@ -24,8 +24,8 @@ npm run build
 | `src/foods/*.ts` | **Un fichier par aliment** : géométrie, matériaux extérieur/intérieur, couleur du jus, profil sonore, facteur de remplissage |
 | `src/foods/index.ts` | Registre des aliments (ajouter une ligne pour un nouvel aliment) |
 | `src/materials/procedural.ts` | Matériaux PBR procéduraux volumétriques (GLSL injecté dans `MeshPhysicalMaterial`) |
-| `src/cutting/csgFood.ts` | Vraie découpe booléenne (three-bvh-csg) + physique Rapier, jusqu'à 200 coupes |
-| `src/cutting/diceFood.ts` | Au-delà : `InstancedMesh` de dés texturés → tas → purée |
+| `src/cutting/sliceFood.ts`, `planeSplit.ts` | Vraies tranches géométriques sur l'axe X (coupe plane exacte + bouchage de la section), qui restent en place comme dans les vidéos |
+| `src/materials/procedural.ts` (cut FX) | Entailles du couperet sur les axes Y/Z, hachage progressif en mosaïque d'intérieur, puis affaissement — sans limite de nombre de coupes |
 | `src/stage.ts` | Rendu : HDRI, ombres douces, ACES, GTAO, profondeur de champ, niveaux de qualité |
 | `src/cleaver.ts`, `juice.ts`, `audio.ts`, `recorder.ts`, `counter.ts` | Couperet, gouttelettes, sons Web Audio, export vidéo, compteurs |
 
@@ -33,7 +33,7 @@ npm run build
 
 Créer `src/foods/monAliment.ts` qui exporte un `FoodDef` (voir `types.ts`) puis l'ajouter à `FOODS` dans `src/foods/index.ts`.
 L'intérieur se décrit par une fonction GLSL `surf(p, col, rough, h, emit)` de la position 3D : elle sert à la fois pour les faces
-coupées, les dés et la purée.
+coupées, les entailles et la chair hachée.
 
 ### Compteurs
 

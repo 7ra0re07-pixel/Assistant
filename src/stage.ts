@@ -16,14 +16,13 @@ export interface QualityLevel {
   ao: boolean;
   dof: boolean;
   shadow: number;
-  dice: number;
 }
 
 export const QUALITY: QualityLevel[] = [
-  { name: 'Basse', dpr: 0.75, ao: false, dof: false, shadow: 512, dice: 1500 },
-  { name: 'Moyenne', dpr: 1.0, ao: false, dof: false, shadow: 1024, dice: 3000 },
-  { name: 'Haute', dpr: 1.5, ao: true, dof: false, shadow: 1024, dice: 5000 },
-  { name: 'Ultra', dpr: 2.0, ao: true, dof: true, shadow: 2048, dice: 8000 },
+  { name: 'Basse', dpr: 0.75, ao: false, dof: false, shadow: 512 },
+  { name: 'Moyenne', dpr: 1.0, ao: false, dof: false, shadow: 1024 },
+  { name: 'Haute', dpr: 1.5, ao: true, dof: false, shadow: 1024 },
+  { name: 'Ultra', dpr: 2.0, ao: true, dof: true, shadow: 2048 },
 ];
 
 export class Stage {
@@ -36,8 +35,8 @@ export class Stage {
   private ao: GTAOPass;
   private bokeh: BokehPass;
   private output: OutputPass;
-  camBase = new THREE.Vector3(0, 3.3, 5.2);
-  camTarget = new THREE.Vector3(0, 0.05, 0);
+  camBase = new THREE.Vector3(0, 1.95, 5.0);
+  camTarget = new THREE.Vector3(0, 0.38, 0);
   shake = 0;
   quality = 2;
   width = 1;
@@ -135,7 +134,7 @@ export class Stage {
     // counter top under the board
     const counter = new THREE.Mesh(
       new THREE.PlaneGeometry(14, 10),
-      new THREE.MeshStandardMaterial({ color: 0x6f7072, roughness: 0.7 }),
+      new THREE.MeshStandardMaterial({ color: 0x2c2926, roughness: 0.6 }),
     );
     counter.rotation.x = -Math.PI / 2;
     counter.position.y = -BOARD.h;

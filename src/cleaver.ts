@@ -134,6 +134,9 @@ interface Swing {
 }
 
 export class Cleaver {
+  /** cleaver poses are expressed in the food's local frame */
+  frame = new THREE.Group();
+  floorY = 0;
   root = new THREE.Group();
   model: THREE.Group;
   ghosts: THREE.Group[] = [];
@@ -145,12 +148,14 @@ export class Cleaver {
   private lastPos = new THREE.Vector3();
   private lastQuat = new THREE.Quaternion();
   private ghostMat: THREE.MeshBasicMaterial[] = [];
-  bladeHalfH = 0.36;
+  bladeHalfH = 0.45;
 
   constructor(scene: THREE.Scene) {
     this.model = buildCleaver();
+    this.model.scale.setScalar(1.25);
     this.root.add(this.model);
-    scene.add(this.root);
+    scene.add(this.frame);
+    this.frame.add(this.root);
     // motion-blur ghosts: translucent copies trailing the blade
     for (let i = 0; i < 5; i++) {
       const gh = this.model.clone(true);
@@ -163,7 +168,7 @@ export class Cleaver {
         }
       });
       gh.visible = false;
-      scene.add(gh);
+      this.frame.add(gh);
       this.ghosts.push(gh);
     }
     this.setPose(0, 0, 1);
@@ -175,11 +180,12 @@ export class Cleaver {
     if (axis === 0) {
       // blade plane = YZ at x = pos (normal +X), handle toward the back
       m.makeBasis(new THREE.Vector3(0, 0, -1), new THREE.Vector3(0, 1, 0), new THREE.Vector3(1, 0, 0));
-      outPos.set(pos, this.bladeHalfH - 0.02 + k * this.restY, 0.15);
+      m.premultiply(new THREE.Matrix4().makeRotationY(-0.3));
+      outPos.set(pos, this.floorY + this.bladeHalfH + k * this.restY, 0.15);
     } else if (axis === 2) {
       // blade plane = XY at z = pos, handle to the right
       m.identity();
-      outPos.set(-0.3, this.bladeHalfH - 0.02 + k * this.restY, pos);
+      outPos.set(-0.3, this.floorY + this.bladeHalfH + k * this.restY, pos);
     } else {
       // horizontal cut: blade flat (normal +Y), edge toward -X, swept from the right
       m.makeBasis(new THREE.Vector3(0, 0, 1), new THREE.Vector3(1, 0, 0), new THREE.Vector3(0, 1, 0));

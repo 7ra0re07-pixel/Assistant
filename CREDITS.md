@@ -18,4 +18,4 @@ ce qui fait apparaître l'intérieur crédible sur chaque face coupée.
 
 Police : **Anton** (Vernon Adams), SIL Open Font License, via Google Fonts.
 
-Bibliothèques : three.js (MIT), three-bvh-csg / three-mesh-bvh (MIT), Rapier (Apache-2.0), Vite (MIT).
+Bibliothèques : three.js (MIT), three-bvh-csg / three-mesh-bvh (MIT), Vite (MIT).

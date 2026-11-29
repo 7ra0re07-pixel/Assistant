@@ -53,11 +53,105 @@ export interface ProcMaterialOptions {
   helpers?: string;
   bump?: number;
   physical?: THREE.MeshPhysicalMaterialParameters;
-  /** 'mesh' (default) | 'dice' (instanced, uses aOrigin/aSize) | 'mash' (scrambled purée) */
+  /** kept for API compatibility (all foods now render through 'mesh') */
   mode?: 'mesh' | 'dice' | 'mash';
-  /** half extents of the food, used by mash mode */
   extent?: THREE.Vector3;
 }
+
+/** Uniforms shared by every material of the current food (cut grooves, mince, slump). */
+export interface CutUniforms {
+  uBoxMin: { value: THREE.Vector3 };
+  uBoxSize: { value: THREE.Vector3 };
+  /** cuts per axis (x, y, z); grooves are drawn for y and z (x cuts are real geometry) */
+  uCounts: { value: THREE.Vector3 };
+  /** 0..1 how minced the food is */
+  uMince: { value: number };
+  /** size of a mince cell, local units */
+  uCell: { value: number };
+  /** 0..1 how much the minced food slumps on the board */
+  uSink: { value: number };
+}
+
+export function makeCutUniforms(): CutUniforms {
+  return {
+    uBoxMin: { value: new THREE.Vector3() },
+    uBoxSize: { value: new THREE.Vector3(1, 1, 1) },
+    uCounts: { value: new THREE.Vector3() },
+    uMince: { value: 0 },
+    uCell: { value: 0.05 },
+    uSink: { value: 0 },
+  };
+}
+
+/**
+ * Make `mat` show cut grooves and the progressive mince. `inner` provides the
+ * interior colour function (the grooves and minced bits reveal the inside).
+ */
+export function attachCutFx(mat: THREE.Material, inner: THREE.Material, uniforms: CutUniforms) {
+  mat.userData.cutfx = { inner, uniforms };
+  mat.needsUpdate = true;
+}
+
+const CUTFX_VERTEX = /* glsl */ `
+  {
+    vec3 bp = (position - uBoxMin) / uBoxSize;
+    float mV = clamp(uMince * 1.35 - bp.x * 0.35, 0.0, 1.0);
+    transformed += normal * (vnoise(position * 28.0) - 0.5) * 0.03 * mV;
+    float hy = clamp(bp.y, 0.0, 1.0);
+    transformed.y = uBoxMin.y + (transformed.y - uBoxMin.y) * (1.0 - uSink * 0.45);
+    vec3 c = uBoxMin + uBoxSize * 0.5;
+    transformed.xz = c.xz + (transformed.xz - c.xz) * (1.0 + uSink * 0.22 * (1.0 - hy));
+  }
+`;
+
+const CUTFX_FRAGMENT = /* glsl */ `
+  {
+    vec3 bp = vFoodPos - uBoxMin;
+    // --- grooves left by the cleaver on the Y and Z axes
+    float line = 0.0;
+    for (int j = 1; j < 3; j++) {
+      float c = uCounts[j];
+      if (c < 0.5) continue;
+      float sp = uBoxSize[j] / (c + 1.0);
+      float t = bp[j] / sp;
+      float f = fract(t);
+      float dist = min(f, 1.0 - f) * sp;
+      float aa = fwidth(vFoodPos[j]) + 1e-5;
+      float w = 0.0018;
+      float l = 1.0 - smoothstep(w, w + aa * 1.5, dist);
+      l *= step(0.5, t) * step(t, c + 0.5);
+      // grooves fade when they get denser than a pixel (mince takes over)
+      l *= clamp(sp / (aa * 3.0), 0.0, 1.0);
+      line = max(line, l);
+    }
+    line *= 1.0 - uMince;
+    if (line > 0.001) {
+      vec3 ic = vec3(1.0); float ir = 0.5, ih = 0.0, ie = 0.0;
+      surfIn(vFoodPos, ic, ir, ih, ie);
+      fCol = mix(fCol, ic * 0.42, line);
+      fRough = mix(fRough, 0.6, line);
+      fH -= line * 0.0012;
+    }
+    // --- mince: the surface turns into tiny chopped bits of the interior
+    float m = clamp(uMince * 1.35 - (bp.x / uBoxSize.x) * 0.35, 0.0, 1.0);
+    if (m > 0.001) {
+      vec4 v = voro(vFoodPos / uCell);
+      vec3 cell = vFoodPos - v.xyz * uCell;
+      if (v.w < m * 1.08 - 0.04) {
+        vec3 ctr = uBoxMin + uBoxSize * 0.5;
+        vec3 sp = cell - normalize(cell - ctr + 1e-4) * (0.035 + 0.04 * fh13(floor(cell / uCell) + 3.0));
+        vec3 ic = vec3(1.0); float ir = 0.5, ih = 0.0, ie = 0.0;
+        surfIn(sp, ic, ir, ih, ie);
+        float edge = smoothstep(0.2, 0.55, length(v.xyz));
+        ic *= 0.92 + 0.16 * fh13(floor(cell / uCell) + 9.0);
+        fCol = ic * (1.0 - edge * 0.22);
+        fRough = min(ir, 0.5) + edge * 0.15;
+        fH = (1.0 - edge) * uCell * 0.6;
+        fEmit = ie * 0.6;
+      }
+    }
+  }
+`;
 
 export function makeProcMaterial(o: ProcMaterialOptions): THREE.MeshPhysicalMaterial {
   const mat = new THREE.MeshPhysicalMaterial({
@@ -65,40 +159,46 @@ export function makeProcMaterial(o: ProcMaterialOptions): THREE.MeshPhysicalMate
     metalness: 0,
     ...o.physical,
   });
-  const mode = o.mode ?? 'mesh';
   const bump = o.bump ?? 1;
-  const ext = o.extent ?? new THREE.Vector3(0.5, 0.5, 0.5);
-  mat.customProgramCacheKey = () => `food-${o.key}-${mode}`;
+  mat.userData.surf = o.surf;
+  mat.userData.helpers = o.helpers ?? '';
+  mat.customProgramCacheKey = () => `food-${o.key}-${mat.userData.cutfx ? 'fx' : 'plain'}`;
   mat.onBeforeCompile = (shader) => {
+    const fx = mat.userData.cutfx as { inner: THREE.Material; uniforms: CutUniforms } | undefined;
+    const innerSurf: string = fx ? fx.inner.userData.surf ?? o.surf : o.surf;
+    const innerHelpers: string = fx ? fx.inner.userData.helpers ?? '' : '';
+    const uniDecl = fx
+      ? 'uniform vec3 uBoxMin; uniform vec3 uBoxSize; uniform vec3 uCounts; uniform float uMince; uniform float uCell; uniform float uSink;'
+      : '';
+    if (fx) Object.assign(shader.uniforms, fx.uniforms);
+
     shader.vertexShader = shader.vertexShader
       .replace(
         '#include <common>',
         `#include <common>
          varying vec3 vFoodPos;
-         ${mode === 'dice' ? 'attribute vec3 aOrigin; attribute vec3 aSize;' : ''}`,
+         ${fx ? uniDecl + GLSL_NOISE : ''}`,
       )
       .replace(
         '#include <begin_vertex>',
         `#include <begin_vertex>
-         ${mode === 'dice' ? 'vFoodPos = aOrigin + position * aSize;' : 'vFoodPos = position;'}`,
+         vFoodPos = position;
+         ${fx ? CUTFX_VERTEX : ''}`,
       );
-
-    const mashWarp =
-      mode === 'mash'
-        ? `p = (vec3(vnoise(p*2.3), vnoise(p*2.3+7.1), vnoise(p*2.3+13.7))*2.0-1.0) * vec3(${ext.x.toFixed(3)},${ext.y.toFixed(3)},${ext.z.toFixed(3)}) * 0.85
-             + (fh33(floor(p*40.0))-0.5)*0.05;`
-        : '';
 
     shader.fragmentShader = shader.fragmentShader
       .replace(
         '#include <common>',
         `#include <common>
          varying vec3 vFoodPos;
+         ${uniDecl}
          ${GLSL_NOISE}
          ${o.helpers ?? ''}
+         ${fx && innerHelpers !== (o.helpers ?? '') ? innerHelpers : ''}
          void surf(vec3 p, inout vec3 col, inout float rough, inout float h, inout float emit){
            ${o.surf}
          }
+         ${fx ? `void surfIn(vec3 p, inout vec3 col, inout float rough, inout float h, inout float emit){ ${innerSurf} }` : ''}
          vec3 perturbFood(vec3 surf_pos, vec3 surf_norm, float hgt, float fd){
            vec3 dpx = dFdx(surf_pos); vec3 dpy = dFdy(surf_pos);
            float lx = max(length(dpx), 1e-6); float ly = max(length(dpy), 1e-6);
@@ -115,12 +215,8 @@ export function makeProcMaterial(o: ProcMaterialOptions): THREE.MeshPhysicalMate
         '#include <color_fragment>',
         `#include <color_fragment>
          vec3 fCol = vec3(1.0); float fRough = roughness; float fH = 0.0; float fEmit = 0.0;
-         {
-           vec3 p = vFoodPos;
-           ${mashWarp}
-           surf(p, fCol, fRough, fH, fEmit);
-         }
-         ${mode === 'mash' ? 'fCol *= 0.92; fRough = min(fRough, 0.25); fH += fbm3(vFoodPos*18.0)*0.02;' : ''}
+         surf(vFoodPos, fCol, fRough, fH, fEmit);
+         ${fx ? CUTFX_FRAGMENT : ''}
          fCol = pow(max(fCol, vec3(0.0)), vec3(2.2)); // colours authored in sRGB
          diffuseColor.rgb *= fCol;`,
       )
