@@ -134,7 +134,7 @@ export const turkey: FoodDef = {
         // muscle separations
         vec4 m = voro(p*5.0);
         float sep = 1.0 - smoothstep(0.0, 0.06, abs(length(m.xyz) - 0.5));
-        col = mix(col, col*0.82, sep*0.6);
+        col = mix(col, col*0.9, sep*0.35);
         rough = 0.5 - fibres*0.15; emit = 0.15;
         h = fibres*0.003 - sep*0.002;
         // fat layer under the skin

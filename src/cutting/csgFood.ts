@@ -59,7 +59,7 @@ export class CsgFood {
     const desc = R.RigidBodyDesc.dynamic()
       .setTranslation(pos.x, pos.y, pos.z)
       .setRotation({ x: quat.x, y: quat.y, z: quat.z, w: quat.w })
-      .setLinearDamping(0.8)
+      .setLinearDamping(1.5)
       .setAngularDamping(2.0);
     if (from) {
       const lv = from.linvel();
@@ -207,8 +207,8 @@ export class CsgFood {
         // separate slightly along the cut normal
         const sign = i === 0 ? -1 : 1; // SUBTRACTION keeps the negative side
         const m = body.mass();
-        const imp = axis === 1 ? (sign > 0 ? 0.05 : 0.0) : push;
-        body.applyImpulse({ x: n.x * sign * imp * m, y: n.y * sign * imp * m + 0.05 * m, z: n.z * sign * imp * m }, true);
+        const imp = axis === 1 ? 0 : push;
+        body.applyImpulse({ x: n.x * sign * imp * m, y: n.y * sign * imp * m + 0.02 * m, z: n.z * sign * imp * m }, true);
         body.applyTorqueImpulse({ x: (Math.random() - 0.5) * 0.002 * m, y: (Math.random() - 0.5) * 0.002 * m, z: (Math.random() - 0.5) * 0.002 * m }, true);
         newPieces.push(np);
         next.push(np);

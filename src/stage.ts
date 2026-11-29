@@ -8,7 +8,7 @@ import { GTAOPass } from 'three/examples/jsm/postprocessing/GTAOPass.js';
 import { BokehPass } from 'three/examples/jsm/postprocessing/BokehPass.js';
 import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js';
 
-export const BOARD = { w: 3.4, d: 2.5, h: 0.14 };
+export const BOARD = { w: 3.4, d: 3.0, h: 0.14 };
 
 export interface QualityLevel {
   name: string;
@@ -36,8 +36,8 @@ export class Stage {
   private ao: GTAOPass;
   private bokeh: BokehPass;
   private output: OutputPass;
-  camBase = new THREE.Vector3(0, 2.75, 5.5);
-  camTarget = new THREE.Vector3(0, 0.3, 0);
+  camBase = new THREE.Vector3(0, 3.3, 5.2);
+  camTarget = new THREE.Vector3(0, 0.05, 0);
   shake = 0;
   quality = 2;
   width = 1;

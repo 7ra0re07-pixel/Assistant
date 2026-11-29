@@ -81,7 +81,7 @@ export class ClipRecorder {
     ctx.fillStyle = '#ffffff';
     ctx.font = `190px ${font}`;
     ctx.fillText(cuts, W / 2, 330);
-    ctx.font = `190px ${font}`;
+    ctx.font = `${cubes.length > 11 ? Math.round((190 * 11) / cubes.length) : 190}px ${font}`;
     ctx.fillText(cubes, W / 2, H - 230);
     ctx.fillStyle = '#e9c46a';
     ctx.font = `64px ${font}`;

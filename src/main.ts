@@ -12,7 +12,8 @@ import { AXIS_ORDER, countsFor, cubesFor, formatCount, vdc } from './counter';
 import { FOODS, getFood, type FoodDef } from './foods';
 
 const CSG_LIMIT = 200;
-const MAX_PIECES = 700;
+/** CSG budget: pieces grow as (a+1)(b+1)(c+1), so switch to instancing early on slow devices */
+const MAX_PIECES = [120, 220, 380, 520];
 const AUTO_MAX = 10000;
 const AXES = [new THREE.Vector3(1, 0, 0), new THREE.Vector3(0, 1, 0), new THREE.Vector3(0, 0, 1)];
 
@@ -172,9 +173,10 @@ function applyCut(axis: CutAxis, pos: number, fx = true) {
   if (!food) return;
   cuts++;
   let impact: THREE.Vector3 | null = null;
-  if (mode === 'csg' && (cuts > CSG_LIMIT || (food.csg && food.csg.pieces.length > MAX_PIECES))) enterDiceMode();
+  if (mode === 'csg' && (cuts > CSG_LIMIT || (food.csg && (food.csg.pieces.length > MAX_PIECES[stage.quality]))))
+    enterDiceMode();
   if (mode === 'csg' && food.csg) {
-    impact = food.csg.cut(axis, pos, rate > 6 ? 0.15 : 0.35);
+    impact = food.csg.cut(axis, pos, rate > 6 ? 0.06 : 0.14);
   } else if (food.dice) {
     food.dice.setCuts(cuts, countsFor(cuts), cubesFor(cuts, food.def.fillFactor));
     food.dice.chop(axis === 0 ? pos : 0, rate > 10 ? 0.4 : 1);
@@ -217,6 +219,7 @@ function updateCounters() {
   shownCubes = formatCount(c, c > 100000);
   elCuts.textContent = shownCuts;
   elCubes.textContent = shownCubes;
+  elCubes.style.fontSize = shownCubes.length > 11 ? `${17 * 11 / shownCubes.length}em` : '';
   elCuts.classList.remove('pop');
   void elCuts.offsetWidth;
   elCuts.classList.add('pop');
