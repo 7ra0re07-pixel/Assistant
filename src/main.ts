@@ -8,10 +8,9 @@ import { Juice } from './juice';
 import { ChopAudio } from './audio';
 import { ClipRecorder } from './recorder';
 import { attachCutFx, attachUniforms, makeCutUniforms } from './materials/procedural';
-import { axisOf, countsFor, cubesFor, formatCount, makePlan, RunSchedule, type Plan } from './counter';
+import { AUTO_TARGETS, axisOf, countsFor, cubesFor, formatCount, makePlan, RunSchedule, type Plan } from './counter';
 import { FOODS, getFood, type FoodDef } from './foods';
 
-const AUTO_TARGET = 10000;
 /** cuts planned when the user taps without starting a run */
 const MANUAL_TARGET = 30;
 /** instanced cubes kept individually, per quality level */
@@ -85,6 +84,9 @@ let food: FoodState | null = null;
 let cuts = 0;
 let plan: Plan = makePlan(MANUAL_TARGET);
 let run: { schedule: RunSchedule; t: number; auto: boolean } | null = null;
+/** auto mode: index in AUTO_TARGETS of the current run, -1 when off */
+let autoStep = -1;
+let autoPause = 0;
 let rate = 0; // chops per second (blur, sound)
 let busy = false;
 let countersDirty = false;
@@ -187,7 +189,7 @@ function advanceTo(target: number, fx = true) {
     // the last cut also lets the back layer fall
     const zNew = done ? bb.min.z - 1e-3 : bb.max.z - (cPlanned * sz) / (plan.Z + 1);
     const layers = (done ? plan.Z + 1 : cPlanned) - zBefore;
-    if (zBefore === 0) food.pile.coarse = cubesFor(plan.target, plan, food.def.fillFactor) <= DICE_CAPACITY[stage.quality] * 0.95;
+    if (zBefore === 0) food.pile.coarse = cubesFor(plan.target, plan, food.def.fillFactor, 1) <= DICE_CAPACITY[stage.quality] * 0.95;
     const cell = Math.cbrt(((bb.max.x - bb.min.x) / (a + 1)) * ((bb.max.y - bb.min.y) / (b + 1)) * (sz / (plan.Z + 1)));
     cutU.uGrain.value = THREE.MathUtils.clamp(cell, 0.005, 0.03);
     food.pile.release(Math.max(zNew, bb.min.z), zTop, [a, b], Math.max(1, layers), cell);
@@ -230,17 +232,20 @@ async function startRun(target: number, isAuto: boolean) {
   if (!food || busy) return;
   audio.ensure();
   hideHint();
+  const keepAuto = isAuto ? autoStep : -1;
   stopRun();
+  autoStep = keepAuto;
   if (cuts > 0 || pendingManual) await buildFood(food.def);
   plan = makePlan(target);
   updateUniforms();
-  run = { schedule: new RunSchedule(plan, isAuto ? 24 : undefined), t: 0, auto: isAuto };
+  run = { schedule: new RunSchedule(plan), t: 0, auto: isAuto };
   autoBtn.classList.toggle('on', isAuto);
   autoBtn.querySelector('.ic')!.textContent = isAuto ? '❚❚' : '▶';
 }
 
 function stopRun() {
   run = null;
+  autoStep = -1;
   autoBtn.classList.remove('on');
   autoBtn.querySelector('.ic')!.textContent = '▶';
 }
@@ -249,9 +254,9 @@ function stopRun() {
 let shownCuts = '0';
 let shownCubes = '0';
 function updateCounters() {
-  const c = food ? cubesFor(cuts, plan, food.def.fillFactor) : 0;
+  const c = food ? cubesFor(cuts, plan, food.def.fillFactor, food.pile.releasedFraction(food.body.zCut)) : 0;
   shownCuts = formatCount(cuts);
-  shownCubes = formatCount(c, c > 100000);
+  shownCubes = formatCount(c);
   elCuts.textContent = shownCuts;
   elCubes.textContent = shownCubes;
   elCubes.style.fontSize = shownCubes.length > 11 ? `${(11 * 11) / shownCubes.length}em` : '';
@@ -279,8 +284,11 @@ window.addEventListener('keydown', (e) => {
 
 const autoBtn = $('#auto');
 autoBtn.addEventListener('click', () => {
-  if (run?.auto) stopRun();
-  else void startRun(AUTO_TARGET, true);
+  if (autoStep >= 0) stopRun();
+  else {
+    autoStep = 0;
+    void startRun(AUTO_TARGETS[0], true);
+  }
 });
 
 $('#reset').addEventListener('click', async () => {
@@ -290,7 +298,10 @@ $('#reset').addEventListener('click', async () => {
 });
 
 document.querySelectorAll<HTMLButtonElement>('.shortcuts button').forEach((b) =>
-  b.addEventListener('click', () => void startRun(Number(b.dataset.go), false)),
+  b.addEventListener('click', () => {
+    autoStep = -1;
+    void startRun(Number(b.dataset.go), false);
+  }),
 );
 
 const menu = $('#menu');
@@ -398,7 +409,7 @@ function frame(now: number) {
       rate = run.schedule.rateAt(run.t);
       if (due > cuts) {
         const next = cutPosition(cuts + 1);
-        if (rate < 4) {
+        if (rate < 5) {
           // slow start: every cut gets its own swing, applied on impact
           if (!cleaver.busy && pendingManual === 0) {
             pendingManual++;
@@ -413,10 +424,21 @@ function frame(now: number) {
         }
       }
       if (cuts >= plan.target && pendingManual === 0) {
+        const step = autoStep;
         stopRun();
         rate = 0;
+        // auto: the next, longer run starts after a short look at the heap
+        if (step >= 0 && step + 1 < AUTO_TARGETS.length) {
+          autoStep = step + 1;
+          autoPause = 1.2;
+          autoBtn.classList.add('on');
+          autoBtn.querySelector('.ic')!.textContent = '❚❚';
+        }
       }
-    } else rate = Math.max(0, rate - dt * 10);
+    } else {
+      rate = Math.max(0, rate - dt * 10);
+      if (autoStep >= 0 && (autoPause -= dt) <= 0) void startRun(AUTO_TARGETS[autoStep], true);
+    }
     cleaver.speed = rate;
     food.pile.update(dt);
   }

@@ -15,8 +15,9 @@ export interface Plan {
 }
 
 export function makePlan(target: number): Plan {
-  const P = Math.floor(target / 3);
-  return { target, P, Z: target - 2 * P };
+  // measured on the video: the cube phase starts at 2·⌈N/3⌉ (667 → 0 cubes for 1 000)
+  const P = Math.ceil(target / 3);
+  return { target, P, Z: Math.max(1, target - 2 * P) };
 }
 
 /** axis of the n-th cut (1-based) */
@@ -35,62 +36,63 @@ export function countsFor(n: number, plan: Plan): [number, number, number] {
   return [P + Math.floor((e + 2) / 3), P + Math.floor((e + 1) / 3), Z + Math.floor(e / 3)];
 }
 
-/** Cubes = (a+1)(b+1)(c+1) × fill, 0 until the 3rd axis has been cut. */
-export function cubesFor(n: number, plan: Plan, fill: number): number {
+/**
+ * Cubes counter, as in the videos:
+ *  - 0 while the third axis has not been cut;
+ *  - during the third-axis phase, the cubes that have actually fallen so far:
+ *    (a+1)(b+1)(Z+1) × fill × (fraction of the food volume already released);
+ *  - at the end of the run (and beyond) it equals (a+1)(b+1)(c+1) × fill.
+ */
+export function cubesFor(n: number, plan: Plan, fill: number, released = 1): number {
   const [a, b, c] = countsFor(n, plan);
   if (c === 0) return 0;
+  if (n < plan.target) return Math.round((a + 1) * (b + 1) * (plan.Z + 1) * fill * released);
   return Math.round((a + 1) * (b + 1) * (c + 1) * fill);
 }
 
-export function formatCount(v: number, approx = false): string {
-  const s = Math.round(v).toLocaleString('fr-FR').replace(/ | /g, ' ');
+/** above this value the counter shows "≈" and rounds to the thousand (like the videos) */
+export const APPROX_FROM = 20000;
+
+export function formatCount(v: number): string {
+  const approx = v >= APPROX_FROM;
+  const r = approx ? Math.round(v / 1000) * 1000 : Math.round(v);
+  const s = r.toLocaleString('fr-FR').replace(/\u202f|\u00a0/g, ' ');
   return (approx ? '≈ ' : '') + s;
 }
 
+/** Auto mode: a series of ever longer runs, like the videos (exponential up to 10 000). */
+export const AUTO_TARGETS = [50, 100, 250, 500, 1000, 2500, 5000, 10000];
+
 /**
- * Accelerating schedule of a run: number of cuts done after t seconds.
- * The X/Y grid phase accelerates exponentially, then the cubes phase.
+ * Timing of a run, fitted on the reference video:
+ *  - grid phase (2/3 of the cuts): ~6 s for 100 cuts, ~9 s for 1 000, never
+ *    faster than ~3 cuts/s for short runs (every swing is visible);
+ *  - cube phase (1/3): ~6 s, at most ~4 cuts/s for short runs.
+ * Steady pace inside each phase.
  */
 export class RunSchedule {
-  readonly duration: number;
-  private T1: number;
-  private T2: number;
-  private k: number;
-
-  constructor(private plan: Plan, duration?: number) {
-    this.duration = duration ?? 9 + 1.3 * Math.log(Math.max(plan.target, 10));
-    this.T1 = this.duration * 0.58;
-    this.T2 = this.duration - this.T1;
-    // exponential growth whose initial rate is ~2.2 cuts/s
+  readonly T1: number;
+  readonly T2: number;
+  constructor(private plan: Plan) {
     const N = 2 * plan.P;
-    const rate0 = 2.2;
-    const f = (k: number) => (N * k) / ((Math.exp(k) - 1) * this.T1) - rate0;
-    if (N === 0 || f(1e-3) <= 0) this.k = 0;
-    else {
-      let lo = 1e-3, hi = 40;
-      for (let i = 0; i < 60; i++) {
-        const mid = (lo + hi) / 2;
-        if (f(mid) > 0) lo = mid;
-        else hi = mid;
-      }
-      this.k = lo;
-    }
+    const short = plan.target <= 60;
+    this.T1 = short ? Math.max(N / 3.1, 2) : Math.max(5.5, 6 + 0.9 * Math.log2(plan.target / 100));
+    this.T2 = short ? Math.max(plan.Z / 4.2, 2) : 6 + 0.4 * Math.max(0, Math.log2(plan.target / 500));
+  }
+
+  get duration() {
+    return this.T1 + this.T2;
   }
 
   cutsAt(t: number): number {
     const { P, Z } = this.plan;
     const N = 2 * P;
-    if (t <= this.T1) {
-      const u = t / this.T1;
-      const v = this.k < 1e-3 ? u : (Math.exp(this.k * u) - 1) / (Math.exp(this.k) - 1);
-      return Math.floor(N * v);
-    }
-    const u = Math.min(1, (t - this.T1) / this.T2);
-    return Math.floor(N + Z * Math.pow(u, 1.1));
+    if (t <= this.T1) return Math.floor(N * (t / this.T1));
+    return Math.min(N + Z, Math.floor(N + Z * Math.min(1, (t - this.T1) / this.T2)));
   }
 
-  /** instantaneous rate, cuts/s */
+  /** current pace, cuts/s */
   rateAt(t: number): number {
-    return (this.cutsAt(t + 0.1) - this.cutsAt(t)) * 10;
+    return t <= this.T1 ? (2 * this.plan.P) / this.T1 : this.plan.Z / this.T2;
   }
 }

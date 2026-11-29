@@ -5,7 +5,7 @@ import { BOARD } from '../stage';
 import { mulberry32 } from '../geometry';
 
 /** Column map of the food: for each (x, y) column, the z intervals that are inside. */
-class Occupancy {
+export class Occupancy {
   readonly nx = 80;
   readonly ny = 56;
   private iv: Float32Array[] = [];
@@ -43,6 +43,38 @@ class Occupancy {
     if (!c) return false;
     for (let k = 0; k < c.length; k += 2) if (z >= c[k] && z <= c[k + 1]) return true;
     return false;
+  }
+  /** volume profile along z: cumulative fraction of the food in front of z */
+  private profile: Float32Array | null = null;
+  private readonly bins = 256;
+  fractionInFront(z: number): number {
+    const bb = this.bb;
+    if (!this.profile) {
+      const area = new Float64Array(this.bins);
+      const dz = (bb.max.z - bb.min.z) / this.bins;
+      for (const c of this.iv)
+        for (let k = 0; k < c.length; k += 2) {
+          const b0 = Math.max(0, Math.floor((c[k] - bb.min.z) / dz));
+          const b1 = Math.min(this.bins - 1, Math.floor((c[k + 1] - bb.min.z) / dz));
+          for (let b = b0; b <= b1; b++) {
+            const lo = bb.min.z + b * dz, hi = lo + dz;
+            area[b] += Math.max(0, Math.min(hi, c[k + 1]) - Math.max(lo, c[k]));
+          }
+        }
+      // cumulative from the front (max z) backwards
+      this.profile = new Float32Array(this.bins + 1);
+      let acc = 0;
+      for (let b = this.bins - 1; b >= 0; b--) {
+        acc += area[b];
+        this.profile[b] = acc;
+      }
+      for (let b = 0; b <= this.bins; b++) this.profile[b] /= acc || 1;
+    }
+    const u = ((z - bb.min.z) / (bb.max.z - bb.min.z)) * this.bins;
+    if (u <= 0) return 1;
+    if (u >= this.bins) return 0;
+    const b = Math.floor(u), f = u - b;
+    return this.profile[b] * (1 - f) + this.profile[b + 1] * f;
   }
   /** does the food cover the board at (x, z)? (any y) */
   footprint(x: number, z: number): boolean {
@@ -382,6 +414,11 @@ export class DicePile {
       vol,
       grain,
     });
+  }
+
+  /** share of the food volume already cut off (in front of local z) */
+  releasedFraction(zCut: number) {
+    return this.occ.fractionInFront(zCut);
   }
 
   /** a decoration (stem, crown...) that lost its support falls on the heap */

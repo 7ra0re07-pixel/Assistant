@@ -51,7 +51,7 @@ export const dragonfruit: FoodDef = {
   name: 'Fruit du dragon',
   emoji: '🐉',
   juiceColor: 0xf4e4ec,
-  fillFactor: 0.41,
+  fillFactor: 0.388, // measured on the reference video (1 000 cuts → ≈ 14 486 000 cubes)
   sound: { thud: 85, crunch: 0.3, juicy: 0.65, crunchFreq: 2800, soft: 0.45 },
   buildGeometry() {
     return radialGeometry((d) => {

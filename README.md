@@ -14,7 +14,7 @@ npm run build
 ## Contrôles
 
 - **Tap sur l'aliment / Espace** : 1 coupe (son ASMR propre à l'aliment).
-- **Auto** : accélération exponentielle jusqu'à 10 000 coupes (flou de mouvement sur le couperet).
+- **Auto** : enchaîne des parties de plus en plus longues (50 → 100 → 250 → 500 → 1 000 → 2 500 → 5 000 → 10 000), comme dans les vidéos.
 - **69 / 895 / 4 134 / 10 000** : lance une partie jusqu'à ce nombre de coupes (comme dans les vidéos). **Reset**, **Aliment**, **REC** (export d'un clip vertical 1080×1920 avec compteurs et son).
 
 ## Architecture
@@ -38,5 +38,7 @@ coupées, les entailles et la chair hachée.
 
 ### Compteurs
 
-Les coupes alternent X, Z puis Y. `Cubes = (a+1)(b+1)(c+1) × facteur de remplissage`, 0 tant que le 3ᵉ axe n'est pas entamé,
-préfixe « ≈ » au-delà de 100 000.
+Calés sur la vidéo de référence : les 2/3 des coupes alternent X/Y (0 cube), le dernier tiers coupe le 3ᵉ axe.
+Pendant cette phase, CUBES compte les cubes réellement tombés ((a+1)(b+1)(Z+1) × remplissage × part du volume déjà découpée) ;
+en fin de partie il vaut `(a+1)(b+1)(c+1) × remplissage`. « ≈ » et arrondi au millier dès 20 000.
+Rythme d'une partie : ~6 à 9 s de quadrillage puis ~6 s de cubes.
