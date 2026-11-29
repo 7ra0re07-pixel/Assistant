@@ -134,7 +134,7 @@ const PILE = /* glsl */ `
     vec4 v = voro(vFoodPos / uGrain);
     vec3 cid = floor((vFoodPos - v.xyz * uGrain) / uGrain + 0.5);
     // each grain shows the inside of the food at a random place (skin included)
-    vec3 sp = uBoxMin + uBoxSize * (0.5 + (fh33(cid * 1.37 + 11.0) - 0.5) * 0.8);
+    vec3 sp = uBoxMin + uBoxSize * (0.5 + (fh33(cid * 1.37 + 11.0) - 0.5) * 0.66);
     surf(sp, fCol, fRough, fH, fEmit);
     float edge = smoothstep(0.32, 0.62, length(v.xyz));
     fCol *= 1.0 - edge * 0.4;

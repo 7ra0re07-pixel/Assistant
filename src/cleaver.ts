@@ -155,7 +155,7 @@ export class Cleaver {
     scene.add(this.frame);
     this.frame.add(this.root);
     // motion-blur ghosts: translucent copies trailing the blade
-    for (let i = 0; i < 5; i++) {
+    for (let i = 0; i < 7; i++) {
       const gh = this.model.clone(true);
       const m = new THREE.MeshBasicMaterial({ color: 0xc8ccd2, transparent: true, opacity: 0, depthWrite: false });
       this.ghostMat.push(m);
@@ -251,9 +251,9 @@ export class Cleaver {
       const f = (i + 1) / (this.ghosts.length + 1);
       gh.visible = blur > 0.01 && moved > 0.01;
       if (!gh.visible) continue;
-      gh.position.lerpVectors(this.root.position, this.lastPos, f * 1.6);
+      gh.position.lerpVectors(this.root.position, this.lastPos, f);
       gh.quaternion.slerpQuaternions(this.root.quaternion, this.lastQuat, f);
-      this.ghostMat[i].opacity = blur * 0.32 * (1 - f);
+      this.ghostMat[i].opacity = blur * 0.16 * (1 - f * 0.6);
     }
     this.model.traverse((o) => {
       const m = (o as THREE.Mesh).material as THREE.Material | undefined;
