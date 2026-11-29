@@ -35,8 +35,8 @@ export class Stage {
   private ao: GTAOPass;
   private bokeh: BokehPass;
   private output: OutputPass;
-  camBase = new THREE.Vector3(0, 2.25, 6.4);
-  camTarget = new THREE.Vector3(0, 0.3, 0);
+  camBase = new THREE.Vector3(0, 2.6, 6.9);
+  camTarget = new THREE.Vector3(0, 0.62, 0);
   shake = 0;
   quality = 2;
   width = 1;
@@ -78,7 +78,7 @@ export class Stage {
     this.ao = new GTAOPass(this.scene, this.camera, 512, 512);
     this.ao.blendIntensity = 0.7;
     this.ao.updateGtaoMaterial({ radius: 0.18, distanceExponent: 1.5, thickness: 1.0, scale: 1.0 });
-    this.bokeh = new BokehPass(this.scene, this.camera, { focus: 6.6, aperture: 0.0012, maxblur: 0.006 });
+    this.bokeh = new BokehPass(this.scene, this.camera, { focus: 7.2, aperture: 0.0012, maxblur: 0.006 });
     this.output = new OutputPass();
     this.composer.addPass(this.renderPass);
     this.composer.addPass(this.ao);
@@ -182,7 +182,7 @@ export class Stage {
     this.composer.setSize(w, h);
     this.camera.aspect = w / h;
     // keep the food framed whatever the aspect
-    this.camera.fov = w / h < 0.6 ? 36 : 30;
+    this.camera.fov = w / h < 0.6 ? 40 : 30;
     this.camera.updateProjectionMatrix();
   }
 
