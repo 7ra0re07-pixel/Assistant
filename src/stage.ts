@@ -90,7 +90,9 @@ export class Stage {
   async loadEnvironment() {
     const pmrem = new THREE.PMREMGenerator(this.renderer);
     try {
-      const hdr = await new HDRLoader().loadAsync('/hdri/brown_photostudio_02_1k.hdr');
+      const base = import.meta.env.BASE_URL + 'hdri/brown_photostudio_02_1k.hdr';
+      // some static hosts refuse the .hdr type: a binary-safe copy is tried as a fallback
+      const hdr = await new HDRLoader().loadAsync(base).catch(() => new HDRLoader().loadAsync(base + '.wasm'));
       hdr.mapping = THREE.EquirectangularReflectionMapping;
       this.scene.environment = pmrem.fromEquirectangular(hdr).texture;
       hdr.dispose();
@@ -115,9 +117,9 @@ export class Stage {
 
     // light wood cutting board (Poly Haven ash veneer)
     const woodMat = new THREE.MeshPhysicalMaterial({
-      map: load('/textures/ash_veneer_diff_1k.jpg', true, [1.2, 1]),
-      normalMap: load('/textures/ash_veneer_nor_gl_1k.jpg', false, [1.2, 1]),
-      roughnessMap: load('/textures/ash_veneer_rough_1k.jpg', false, [1.2, 1]),
+      map: load(import.meta.env.BASE_URL + 'textures/ash_veneer_diff_1k.jpg', true, [1.2, 1]),
+      normalMap: load(import.meta.env.BASE_URL + 'textures/ash_veneer_nor_gl_1k.jpg', false, [1.2, 1]),
+      roughnessMap: load(import.meta.env.BASE_URL + 'textures/ash_veneer_rough_1k.jpg', false, [1.2, 1]),
       roughness: 0.85,
       color: new THREE.Color(1.08, 1.0, 0.9),
       clearcoat: 0.08,
@@ -142,9 +144,9 @@ export class Stage {
 
     // grey wall (Poly Haven concrete wall 004)
     const wallMat = new THREE.MeshStandardMaterial({
-      map: load('/textures/concrete_wall_004_diff_1k.jpg', true, [2.5, 2.5]),
-      normalMap: load('/textures/concrete_wall_004_nor_gl_1k.jpg', false, [2.5, 2.5]),
-      roughnessMap: load('/textures/concrete_wall_004_rough_1k.jpg', false, [2.5, 2.5]),
+      map: load(import.meta.env.BASE_URL + 'textures/concrete_wall_004_diff_1k.jpg', true, [2.5, 2.5]),
+      normalMap: load(import.meta.env.BASE_URL + 'textures/concrete_wall_004_nor_gl_1k.jpg', false, [2.5, 2.5]),
+      roughnessMap: load(import.meta.env.BASE_URL + 'textures/concrete_wall_004_rough_1k.jpg', false, [2.5, 2.5]),
       color: new THREE.Color(0.62, 0.63, 0.65),
     });
     wallMat.normalScale.set(0.4, 0.4);
