@@ -11,6 +11,11 @@ npm run build
 `?q=0..3` force le niveau de qualité de départ (`&lockq` le fige) (0 = Basse … 3 = Ultra) ; sinon il est choisi automatiquement
 (mobile : Moyenne, desktop : Ultra) puis ajusté en continu selon les fps.
 
+## Version Unity
+
+Un portage Unity (URP) avec le même déroulé est dans [`unity/`](unity/README.md) : copier `unity/Assets/AsmrCut` dans un projet URP,
+poser le composant `AsmrCutGame` sur un objet vide et lancer.
+
 ## Contrôles
 
 - **Tap sur l'aliment / Espace** : 1 coupe (son ASMR propre à l'aliment).
