@@ -68,6 +68,7 @@ const audio = new ChopAudio();
 const recorder = new ClipRecorder();
 
 const isMobile = matchMedia('(pointer: coarse)').matches;
+if (isMobile) $('#hint').textContent = "Tape sur l'aliment pour couper";
 const qParam = new URLSearchParams(location.search).get('q');
 stage.setQuality(qParam !== null ? Number(qParam) : isMobile ? 1 : 3);
 /** ?lockq keeps the quality level fixed (tests, recordings) */
